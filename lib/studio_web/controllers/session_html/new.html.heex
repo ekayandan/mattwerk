@@ -1,0 +1,32 @@
+<Layouts.app flash={@flash} current_user={nil}>
+  <div class="mx-auto max-w-sm pt-6 sm:pt-12">
+    <.form
+      :let={f}
+      for={@form}
+      action={~p"/login"}
+      class="space-y-3 rounded-box border border-base-300 bg-base-100 p-5 shadow-xs"
+    >
+      <div class="pb-1">
+        <h1 class="text-2xl font-semibold tracking-tight text-neutral">Log in</h1>
+        <p class="mt-1 text-sm text-base-content/80">Book and manage your classes.</p>
+      </div>
+      <.input
+        field={f[:email]}
+        type="email"
+        label="Email"
+        autocomplete="username"
+        class="input h-12 w-full text-base"
+        required
+      />
+      <.input
+        field={f[:password]}
+        type="password"
+        label="Password"
+        autocomplete="current-password"
+        class="input h-12 w-full text-base"
+        required
+      />
+      <.button variant="primary" class="btn btn-primary h-12 w-full">Log in</.button>
+    </.form>
+  </div>
+</Layouts.app>

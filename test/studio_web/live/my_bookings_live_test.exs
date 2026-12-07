@@ -1,0 +1,37 @@
+defmodule StudioWeb.MyBookingsLiveTest do
+  use StudioWeb.ConnCase
+
+  import Phoenix.LiveViewTest
+
+  alias Studio.Repo
+  alias Studio.Booking
+
+  test "lists my bookings", %{conn: conn} do
+    u = user()
+    booking(u, class(%{title: "Mine"}))
+    booking(user(), class(%{title: "Other"}))
+    {:ok, _lv, html} = live(log_in(conn, u), ~p"/bookings")
+    assert html =~ "Mine"
+    refute html =~ "Other"
+  end
+
+  test "cancel", %{conn: conn} do
+    u = user()
+    b = booking(u, class())
+    {:ok, lv, _html} = live(log_in(conn, u), ~p"/bookings")
+    lv |> element("#b-#{b.id} button") |> render_click()
+    b = Repo.get(Booking, b.id)
+    assert b.cancelled
+    assert b.cancelled_at
+    assert render(lv) =~ "Nothing booked"
+  end
+
+  test "past", %{conn: conn} do
+    u = user()
+    booking(u, class(%{title: "Was there", starts_at: at(-2)}), %{checked_in_at: at(-2)})
+    booking(u, class(%{title: "Was not", starts_at: at(-3)}))
+    {:ok, _lv, html} = live(log_in(conn, u), ~p"/bookings")
+    assert html =~ "Attended"
+    assert html =~ "Missed"
+  end
+end
