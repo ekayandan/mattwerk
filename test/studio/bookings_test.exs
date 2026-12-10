@@ -35,6 +35,36 @@ defmodule Studio.BookingsTest do
       assert {:ok, _} = Bookings.book(user(), c.id)
     end
 
+    test "already booked" do
+      u = user()
+      c = class()
+      assert {:ok, _} = Bookings.book(u, c.id)
+      assert {:error, :already_booked} = Bookings.book(u, c.id)
+      assert Booking.n(c.id) == 1
+    end
+
+    test "can book again after cancelling" do
+      u = user()
+      c = class()
+      {:ok, b} = Bookings.book(u, c.id)
+      {:ok, _} = Bookings.cancel(u, b.id)
+      assert {:ok, _} = Bookings.book(u, c.id)
+    end
+
+    test "the database rejects a second active booking of the same class" do
+      u = user()
+      c = class()
+      booking(u, c)
+
+      assert_raise Ecto.ConstraintError, ~r/bookings_user_class_active_index/, fn ->
+        booking(u, c)
+      end
+
+      # cancelled duplicates are fine
+      booking(u, c, %{cancelled: true})
+      booking(u, c, %{cancelled: true})
+    end
+
     test "started" do
       c = class(%{starts_at: at(-1)})
       assert {:error, :started} = Bookings.book(user(), c.id)

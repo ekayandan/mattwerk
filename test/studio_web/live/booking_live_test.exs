@@ -116,7 +116,15 @@ defmodule StudioWeb.BookingLiveTest do
     c = class(%{capacity: 1})
     {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
     booking(user(), c)
-    assert render_hook(lv, "book", %{}) =~ "this class is full"
+    assert render_hook(lv, "book", %{}) =~ "this class just filled up"
+  end
+
+  test "says when the member already has a spot", %{conn: conn} do
+    u = user()
+    c = class()
+    {:ok, lv, _html} = live(log_in(conn, u), ~p"/classes/#{c.id}")
+    booking(u, c)
+    assert render_hook(lv, "book", %{}) =~ "already have a spot"
   end
 
   test "says when booking is not open yet", %{conn: conn} do

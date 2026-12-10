@@ -77,7 +77,8 @@ defmodule StudioWeb.BookingLive do
 
   def handle_event(_, _, socket), do: {:noreply, socket}
 
-  defp reason_text(:full), do: "Sorry, this class is full."
+  defp reason_text(:full), do: "Sorry, this class just filled up."
+  defp reason_text(:already_booked), do: "You already have a spot in this class."
 
   defp reason_text({:not_open, t}),
     do: "Booking for this class is not open yet. It opens on #{Utils.f(t, :d)}."

@@ -2,8 +2,12 @@ defmodule Studio.Bookings do
   @moduledoc """
   Booking and cancelling. Returns `{:ok, booking}` or `{:error, reason}`.
 
-  Reasons: `:not_found`, `:full`, `:started`, `{:not_open, opens_at}`,
-  `{:blocked, until}`.
+  Reasons: `:not_found`, `:full`, `:already_booked`, `:started`,
+  `{:not_open, opens_at}`, `{:blocked, until}`.
+
+  Booking runs in a transaction that locks the class row, so the capacity check
+  and the insert cannot interleave with another booking of the same class.
+  See `docs/overbooking.md`.
   """
 
   import Ecto.Query
@@ -14,25 +18,54 @@ defmodule Studio.Bookings do
   alias Studio.Schedule.Class
 
   def book(user, class_id) do
-    case Repo.get(Class, Utils.to_i(class_id)) do
-      nil -> {:error, :not_found}
-      c -> book(user, c, Utils.now())
+    now = Utils.now()
+
+    Repo.transaction(fn ->
+      with {:ok, c} <- lock_class(class_id),
+           :ok <- check_blocked(user, now),
+           :ok <- check_started(c, now),
+           :ok <- check_open(c, now),
+           :ok <- check_not_booked(user, c),
+           :ok <- check_capacity(c),
+           {:ok, b} <- insert(user, c) do
+        {b, c}
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+    |> case do
+      {:ok, {b, c}} ->
+        # After commit: a rolled-back booking must not leave a timer or a broadcast.
+        if DateTime.diff(c.starts_at, now) > 86400 do
+          Studio.ReminderScheduler.add(b.id, c.starts_at)
+        end
+
+        Studio.Schedule.pub(c.id)
+        {:ok, b}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp book(u, c, now) do
-    with :ok <- check_blocked(u, now),
-         :ok <- check_started(c, now),
-         :ok <- check_open(c, now),
-         :ok <- check_capacity(c) do
-      {:ok, b} = Repo.insert(%Booking{user_id: u.id, class_id: c.id, cancelled: false})
+  defp lock_class(class_id) do
+    case Repo.one(from c in Class, where: c.id == ^Utils.to_i(class_id), lock: "FOR UPDATE") do
+      nil -> {:error, :not_found}
+      c -> {:ok, c}
+    end
+  end
 
-      if DateTime.diff(c.starts_at, now) > 86400 do
-        Studio.ReminderScheduler.add(b.id, c.starts_at)
-      end
-
-      Studio.Schedule.pub(c.id)
-      {:ok, b}
+  defp insert(u, c) do
+    %Booking{user_id: u.id, class_id: c.id, cancelled: false}
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.unique_constraint(:user_id,
+      name: :bookings_user_class_active_index,
+      message: "already booked"
+    )
+    |> Repo.insert()
+    |> case do
+      {:ok, b} -> {:ok, b}
+      {:error, _changeset} -> {:error, :already_booked}
     end
   end
 
@@ -106,6 +139,12 @@ defmodule Studio.Bookings do
     if DateTime.diff(c.starts_at, now) <= 14 * 86400,
       do: :ok,
       else: {:error, {:not_open, DateTime.add(c.starts_at, -14 * 86400, :second)}}
+  end
+
+  defp check_not_booked(u, c) do
+    if Repo.exists?(from b in Booking.q(c.id), where: b.user_id == ^u.id),
+      do: {:error, :already_booked},
+      else: :ok
   end
 
   defp check_capacity(c) do
