@@ -93,3 +93,20 @@
 
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
+
+/* Booking feedback animations (confetti after booking) */
+.fx-piece {
+  position: fixed;
+  top: -1rem;
+  z-index: 100;
+  pointer-events: none;
+  animation: fx-fall var(--fx-dur, 1.6s) ease-in forwards;
+}
+
+@keyframes fx-fall {
+  to { transform: translateY(110vh) rotate(var(--fx-rot, 540deg)); opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-piece { display: none; }
+}

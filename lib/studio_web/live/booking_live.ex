@@ -82,7 +82,13 @@ defmodule StudioWeb.BookingLive do
         if length(l) >= Application.get_env(:studio, :strikes) and
              DateTime.diff(Utils.now(), elem(hd(l), 0)) <
                Application.get_env(:studio, :block_days) * 86400 do
-          nil
+          {:error,
+           {:blocked,
+            DateTime.add(
+              elem(hd(l), 0),
+              Application.get_env(:studio, :block_days) * 86400,
+              :second
+            )}}
         else
           if DateTime.compare(c2.starts_at, Utils.now()) == :gt do
             if DateTime.diff(c2.starts_at, Utils.now()) <= 14 * 86400 do
@@ -94,30 +100,32 @@ defmodule StudioWeb.BookingLive do
                 end
 
                 Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, c2.id})
-                b
+                {:ok, b}
               else
-                nil
+                {:error, :full}
               end
             else
-              nil
+              {:error, {:not_open, DateTime.add(c2.starts_at, -14 * 86400, :second)}}
             end
           else
-            nil
+            {:error, :started}
           end
         end
 
       case r do
-        nil ->
-          {:noreply, put_flash(socket, :error, "Something went wrong")}
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, reason_text(reason))}
 
-        b ->
+        {:ok, b} ->
           {:noreply,
            socket
            |> assign(:c, c2)
            |> assign(:cnt, n + 1)
            |> assign(:left, c2.capacity - (n + 1))
            |> assign(:mine, b)
-           |> assign(:st, Utils.st(c2))}
+           |> assign(:st, Utils.st(c2))
+           |> put_flash(:info, "You're in! Class booked.")
+           |> push_event("booked", %{})}
       end
     rescue
       _ -> {:noreply, put_flash(socket, :error, "Something went wrong")}
@@ -150,13 +158,28 @@ defmodule StudioWeb.BookingLive do
         |> List.first()
 
       {:noreply,
-       socket |> assign(:cnt, cnt) |> assign(:left, c.capacity - cnt) |> assign(:mine, mine)}
+       socket
+       |> assign(:cnt, cnt)
+       |> assign(:left, c.capacity - cnt)
+       |> assign(:mine, mine)
+       |> put_flash(:info, "Booking cancelled.")}
     else
       {:noreply, put_flash(socket, :error, "Something went wrong")}
     end
   end
 
   def handle_event(_, _, socket), do: {:noreply, socket}
+
+  defp reason_text(:full), do: "Sorry, this class is full."
+
+  defp reason_text({:not_open, t}),
+    do: "Booking for this class is not open yet. It opens on #{Utils.f(t, :d)}."
+
+  defp reason_text(:started), do: "This class has already started."
+
+  defp reason_text({:blocked, t}),
+    do:
+      "Booking is paused because of repeated late cancellations. You can book again on #{Utils.f(t, :d)}."
 
   def handle_info({:class_changed, id}, socket) do
     c = socket.assigns.c
@@ -234,18 +257,25 @@ defmodule StudioWeb.BookingLive do
           </div>
           <div>
             <%= if @mine do %>
-              <button class="btn btn-success h-12 w-full" id="book">Book</button>
-              <p class="mt-1 text-center">
-                <a
-                  href="#"
+              <div
+                class="space-y-3 rounded-lg border border-success/30 bg-success/10 p-4 text-center"
+                id="booked"
+              >
+                <p class="flex items-center justify-center gap-2 text-lg font-semibold text-success">
+                  <.icon name="hero-check-circle" class="size-6" /> Class booked
+                </p>
+                <p class="text-sm text-base-content/80">
+                  {Utils.f(@c.starts_at, :dd)} at {Utils.f(@c.starts_at, :t)}
+                </p>
+                <button
+                  class="btn btn-outline btn-error h-12 w-full"
                   phx-click="cancel"
                   phx-value-id={@mine.id}
-                  class="link inline-flex h-11 items-center text-sm text-base-content/80"
                   id="cancel"
                 >
                   Cancel booking
-                </a>
-              </p>
+                </button>
+              </div>
             <% else %>
               <%= if @left > 0 do %>
                 <button class="btn btn-primary h-12 w-full" phx-click="book" id="book">Book</button>
