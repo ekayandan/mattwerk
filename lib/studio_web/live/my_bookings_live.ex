@@ -5,6 +5,7 @@ defmodule StudioWeb.MyBookingsLive do
 
   alias Studio.Repo
   alias Studio.Booking
+  alias Studio.Bookings
   alias Studio.Utils
   alias Studio.Schedule.Class
 
@@ -41,22 +42,9 @@ defmodule StudioWeb.MyBookingsLive do
   end
 
   def handle_event("cancel", %{"id" => id}, socket) do
-    b = Repo.get(Booking, id)
-
-    if b != nil do
-      {:ok, _} =
-        Repo.update(
-          Ecto.Changeset.change(b,
-            cancelled: true,
-            cancelled_at: DateTime.truncate(DateTime.utc_now(), :second)
-          )
-        )
-
-      Studio.ReminderScheduler.del(b.id)
-      Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, b.class_id})
-      {:noreply, ld(socket)}
-    else
-      {:noreply, put_flash(socket, :error, "Something went wrong")}
+    case Bookings.cancel(socket.assigns.current_user, id) do
+      {:ok, _b} -> {:noreply, ld(socket)}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "That booking could not be cancelled.")}
     end
   end
 

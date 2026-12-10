@@ -1,10 +1,9 @@
 defmodule StudioWeb.BookingLive do
   use StudioWeb, :live_view
 
-  import Ecto.Query
-
   alias Studio.Repo
   alias Studio.Booking
+  alias Studio.Bookings
   alias Studio.Utils
   alias Studio.Schedule.Class
 
@@ -18,20 +17,8 @@ defmodule StudioWeb.BookingLive do
       c ->
         u = socket.assigns.current_user
 
-        cnt =
-          Repo.one(
-            from b in Booking,
-              where: b.class_id == ^c.id and b.cancelled == false,
-              select: count(b.id)
-          )
-
-        mine =
-          Repo.all(
-            from b in Booking,
-              where: b.class_id == ^c.id and b.user_id == ^u.id and b.cancelled == false,
-              order_by: [desc: b.id]
-          )
-          |> List.first()
+        cnt = Bookings.count(c.id)
+        mine = Bookings.mine(u, c.id)
 
         {:ok,
          socket
@@ -48,123 +35,43 @@ defmodule StudioWeb.BookingLive do
     c = socket.assigns.c
     u = socket.assigns.current_user
 
-    try do
-      c2 = Repo.get!(Class, c.id)
+    case Bookings.book(u, c.id) do
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, reason_text(reason))}
 
-      n =
-        Repo.one(
-          from b in Booking,
-            where: b.class_id == ^c2.id and b.cancelled == false,
-            select: count(b.id)
-        )
+      {:ok, b} ->
+        c2 = Repo.get!(Class, c.id)
+        cnt = Bookings.count(c2.id)
 
-      l =
-        Repo.all(
-          from b in Booking,
-            join: k in Class,
-            on: k.id == b.class_id,
-            where: b.user_id == ^u.id and b.cancelled == true and not is_nil(b.cancelled_at),
-            where:
-              b.cancelled_at >
-                ^DateTime.add(
-                  Utils.now(),
-                  -Application.get_env(:studio, :strike_days) * 86400,
-                  :second
-                ),
-            order_by: [desc: b.cancelled_at],
-            select: {b.cancelled_at, k.starts_at}
-        )
-        |> Enum.filter(fn {a, s} ->
-          DateTime.diff(s, a) < Application.get_env(:studio, :late_hours) * 3600
-        end)
-
-      r =
-        if length(l) >= Application.get_env(:studio, :strikes) and
-             DateTime.diff(Utils.now(), elem(hd(l), 0)) <
-               Application.get_env(:studio, :block_days) * 86400 do
-          {:error,
-           {:blocked,
-            DateTime.add(
-              elem(hd(l), 0),
-              Application.get_env(:studio, :block_days) * 86400,
-              :second
-            )}}
-        else
-          if DateTime.compare(c2.starts_at, Utils.now()) == :gt do
-            if DateTime.diff(c2.starts_at, Utils.now()) <= 14 * 86400 do
-              if n < c2.capacity do
-                {:ok, b} = Repo.insert(%Booking{user_id: u.id, class_id: c2.id, cancelled: false})
-
-                if DateTime.diff(c2.starts_at, Utils.now()) > 86400 do
-                  Studio.ReminderScheduler.add(b.id, c2.starts_at)
-                end
-
-                Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, c2.id})
-                {:ok, b}
-              else
-                {:error, :full}
-              end
-            else
-              {:error, {:not_open, DateTime.add(c2.starts_at, -14 * 86400, :second)}}
-            end
-          else
-            {:error, :started}
-          end
-        end
-
-      case r do
-        {:error, reason} ->
-          {:noreply, put_flash(socket, :error, reason_text(reason))}
-
-        {:ok, b} ->
-          {:noreply,
-           socket
-           |> assign(:c, c2)
-           |> assign(:cnt, n + 1)
-           |> assign(:left, c2.capacity - (n + 1))
-           |> assign(:mine, b)
-           |> assign(:st, Utils.st(c2))
-           |> put_flash(:info, "You're in! Class booked.")
-           |> push_event("booked", %{})}
-      end
-    rescue
-      _ -> {:noreply, put_flash(socket, :error, "Something went wrong")}
+        {:noreply,
+         socket
+         |> assign(:c, c2)
+         |> assign(:cnt, cnt)
+         |> assign(:left, c2.capacity - cnt)
+         |> assign(:mine, b)
+         |> assign(:st, Utils.st(c2))
+         |> put_flash(:info, "You're in! Class booked.")
+         |> push_event("booked", %{})}
     end
   end
 
   def handle_event("cancel", %{"id" => id}, socket) do
-    b = Repo.get(Booking, Utils.to_i(id))
+    c = socket.assigns.c
+    u = socket.assigns.current_user
 
-    if b do
-      b |> Ecto.Changeset.change(%{cancelled: true, cancelled_at: Utils.now()}) |> Repo.update()
-      Studio.ReminderScheduler.del(b.id)
-      Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, b.class_id})
-      c = socket.assigns.c
-      u = socket.assigns.current_user
+    case Bookings.cancel(u, id) do
+      {:ok, _b} ->
+        cnt = Bookings.count(c.id)
 
-      cnt =
-        Repo.one(
-          from b in Booking,
-            where: b.class_id == ^c.id and b.cancelled == false,
-            select: count(b.id)
-        )
+        {:noreply,
+         socket
+         |> assign(:cnt, cnt)
+         |> assign(:left, c.capacity - cnt)
+         |> assign(:mine, Bookings.mine(u, c.id))
+         |> put_flash(:info, "Booking cancelled.")}
 
-      mine =
-        Repo.all(
-          from b in Booking,
-            where: b.class_id == ^c.id and b.user_id == ^u.id and b.cancelled == false,
-            order_by: [desc: b.id]
-        )
-        |> List.first()
-
-      {:noreply,
-       socket
-       |> assign(:cnt, cnt)
-       |> assign(:left, c.capacity - cnt)
-       |> assign(:mine, mine)
-       |> put_flash(:info, "Booking cancelled.")}
-    else
-      {:noreply, put_flash(socket, :error, "Something went wrong")}
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That booking could not be cancelled.")}
     end
   end
 
@@ -180,6 +87,8 @@ defmodule StudioWeb.BookingLive do
   defp reason_text({:blocked, t}),
     do:
       "Booking is paused because of repeated late cancellations. You can book again on #{Utils.f(t, :d)}."
+
+  defp reason_text(_), do: "Something went wrong"
 
   def handle_info({:class_changed, id}, socket) do
     c = socket.assigns.c

@@ -157,4 +157,13 @@ defmodule StudioWeb.BookingLiveTest do
     assert html =~ "late cancellations"
     assert html =~ ends
   end
+
+  test "cannot cancel another member's booking", %{conn: conn} do
+    c = class()
+    other = booking(user(), c)
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    html = render_hook(lv, "cancel", %{"id" => other.id})
+    refute Repo.get(Booking, other.id).cancelled
+    assert html =~ "could not be cancelled"
+  end
 end
