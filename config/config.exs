@@ -14,6 +14,8 @@ config :studio, :late_hours, 3
 config :studio, :strikes, 3
 config :studio, :strike_days, 28
 config :studio, :block_days, 7
+config :studio, :notifiers, [Studio.Notifier.Email]
+config :studio, :waitlist_strategy, Studio.Waitlist.Strategy.Everyone
 
 config :studio, StudioWeb.Endpoint,
   url: [host: "localhost"],

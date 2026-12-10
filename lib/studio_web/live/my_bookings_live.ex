@@ -6,6 +6,7 @@ defmodule StudioWeb.MyBookingsLive do
   alias Studio.Repo
   alias Studio.Booking
   alias Studio.Bookings
+  alias Studio.Waitlist
   alias Studio.Utils
   alias Studio.Schedule.Class
 
@@ -38,13 +39,20 @@ defmodule StudioWeb.MyBookingsLive do
       |> Enum.reverse()
       |> Enum.take(15)
 
-    assign(socket, up: up, old: old)
+    assign(socket, up: up, old: old, wl: Waitlist.for_user(u))
   end
 
   def handle_event("cancel", %{"id" => id}, socket) do
     case Bookings.cancel(socket.assigns.current_user, id) do
       {:ok, _b} -> {:noreply, ld(socket)}
       {:error, _} -> {:noreply, put_flash(socket, :error, "That booking could not be cancelled.")}
+    end
+  end
+
+  def handle_event("leave_waitlist", %{"id" => class_id}, socket) do
+    case Waitlist.leave(socket.assigns.current_user, class_id) do
+      {:ok, _} -> {:noreply, socket |> put_flash(:info, "You left the waiting list.") |> ld()}
+      {:error, _} -> {:noreply, ld(socket)}
     end
   end
 
@@ -86,6 +94,29 @@ defmodule StudioWeb.MyBookingsLive do
                 <span class="block text-[13px] text-base-content/80">{Utils.f(c.starts_at, :t)} · {c.teacher}</span>
               </span>
               <button class="btn btn-outline btn-error h-11" phx-click="cancel" phx-value-id={b.id}>Cancel</button>
+            </li>
+          <% end %>
+        </ul>
+      <% end %>
+      <%= if @wl != [] do %>
+        <h2 class="pt-2 text-[13px] font-semibold text-neutral">Waiting list</h2>
+        <ul
+          class="divide-y divide-base-200 overflow-hidden rounded-box border border-base-300 bg-base-100"
+          id="wl"
+        >
+          <%= for {e, c} <- @wl do %>
+            <li class="flex items-center gap-3 p-3" id={"w-#{e.id}"}>
+              <span class="min-w-0 flex-1">
+                <.link
+                  navigate={~p"/classes/#{c.id}"}
+                  class="block truncate font-semibold text-neutral"
+                >{c.title}</.link>
+                <span class="block text-[13px] text-base-content/80">{Utils.f(c.starts_at, :d)} · {Utils.f(
+                  c.starts_at,
+                  :t
+                )} · On the waiting list</span>
+              </span>
+              <button class="btn btn-outline h-11" phx-click="leave_waitlist" phx-value-id={c.id}>Leave</button>
             </li>
           <% end %>
         </ul>

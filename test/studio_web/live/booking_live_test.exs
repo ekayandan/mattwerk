@@ -116,7 +116,7 @@ defmodule StudioWeb.BookingLiveTest do
     c = class(%{capacity: 1})
     {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
     booking(user(), c)
-    assert render_hook(lv, "book", %{}) =~ "this class is full"
+    assert render_hook(lv, "book", %{}) =~ "just filled up"
   end
 
   test "says when booking is not open yet", %{conn: conn} do
