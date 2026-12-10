@@ -39,6 +39,18 @@ defmodule Studio.ScheduleTest do
     assert {b.id, b.booked} == {c2.id, 0}
   end
 
+  test "does not count cancelled bookings" do
+    c1 = class(%{starts_at: ~U[2027-01-13 17:00:00Z], capacity: 3})
+    c2 = class(%{starts_at: ~U[2027-01-14 17:00:00Z], capacity: 3})
+    booking(user(), c1)
+    booking(user(), c1, %{cancelled: true, cancelled_at: Studio.Utils.now()})
+    booking(user(), c2, %{cancelled: true, cancelled_at: Studio.Utils.now()})
+
+    assert [a, b] = Schedule.wk(~D[2027-01-11])
+    assert {a.id, a.booked} == {c1.id, 1}
+    assert {b.id, b.booked} == {c2.id, 0}
+  end
+
   test "wk :g" do
     c1 = class(%{starts_at: ~U[2027-01-11 17:00:00Z]})
     c2 = class(%{starts_at: ~U[2027-01-11 22:30:00Z]})
