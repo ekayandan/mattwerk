@@ -4,6 +4,7 @@ defmodule StudioWeb.BookingLive do
   alias Studio.Repo
   alias Studio.Booking
   alias Studio.Bookings
+  alias Studio.Waitlist
   alias Studio.Utils
   alias Studio.Schedule.Class
 
@@ -26,6 +27,7 @@ defmodule StudioWeb.BookingLive do
          |> assign(:cnt, cnt)
          |> assign(:left, c.capacity - cnt)
          |> assign(:mine, mine)
+         |> assign(:waiting, Waitlist.on_list?(u, c.id))
          |> assign(:st, Utils.st(c))
          |> assign(:page_title, c.title)}
     end
@@ -36,6 +38,15 @@ defmodule StudioWeb.BookingLive do
     u = socket.assigns.current_user
 
     case Bookings.book(u, c.id) do
+      {:error, :full} ->
+        cnt = Bookings.count(c.id)
+
+        {:noreply,
+         socket
+         |> assign(:cnt, cnt)
+         |> assign(:left, c.capacity - cnt)
+         |> put_flash(:error, "Sorry, this class just filled up. You can join the waiting list.")}
+
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, reason_text(reason))}
 
@@ -49,6 +60,7 @@ defmodule StudioWeb.BookingLive do
          |> assign(:cnt, cnt)
          |> assign(:left, c2.capacity - cnt)
          |> assign(:mine, b)
+         |> assign(:waiting, false)
          |> assign(:st, Utils.st(c2))
          |> put_flash(:info, "You're in! Class booked.")
          |> push_event("booked", %{})}
@@ -75,9 +87,42 @@ defmodule StudioWeb.BookingLive do
     end
   end
 
+  def handle_event("join_waitlist", _params, socket) do
+    c = socket.assigns.c
+    u = socket.assigns.current_user
+
+    case Waitlist.join(u, c.id) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> assign(:waiting, true)
+         |> put_flash(:info, "You're on the waiting list. We'll email you if a spot opens.")}
+
+      {:error, :not_full} ->
+        {:noreply, put_flash(socket, :error, "There is a free spot now, you can book it.")}
+
+      {:error, :already_booked} ->
+        {:noreply, put_flash(socket, :error, "You already booked this class.")}
+
+      {:error, :already_on_list} ->
+        {:noreply, assign(socket, :waiting, true)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, reason_text(reason))}
+    end
+  end
+
+  def handle_event("leave_waitlist", _params, socket) do
+    c = socket.assigns.c
+    u = socket.assigns.current_user
+    Waitlist.leave(u, c.id)
+
+    {:noreply,
+     socket |> assign(:waiting, false) |> put_flash(:info, "You left the waiting list.")}
+  end
+
   def handle_event(_, _, socket), do: {:noreply, socket}
 
-  defp reason_text(:full), do: "Sorry, this class just filled up."
   defp reason_text(:already_booked), do: "You already have a spot in this class."
 
   defp reason_text({:not_open, t}),
@@ -96,9 +141,15 @@ defmodule StudioWeb.BookingLive do
 
     if id == c.id do
       cnt = Booking.n(c.id)
+      u = socket.assigns.current_user
 
       {:noreply,
-       socket |> assign(:cnt, cnt) |> assign(:left, c.capacity - cnt) |> assign(:st, Utils.st(c))}
+       socket
+       |> assign(:cnt, cnt)
+       |> assign(:left, c.capacity - cnt)
+       |> assign(:mine, Bookings.mine(u, c.id))
+       |> assign(:waiting, Waitlist.on_list?(u, c.id))
+       |> assign(:st, Utils.st(c))}
     else
       {:noreply, socket}
     end
@@ -188,9 +239,43 @@ defmodule StudioWeb.BookingLive do
               </div>
             <% else %>
               <%= if @left > 0 do %>
+                <p
+                  :if={@waiting}
+                  class="mb-2 rounded-lg bg-info/10 p-3 text-center text-sm font-medium text-info"
+                  id="spot-open"
+                >
+                  You're on the waiting list and a spot is open. Book it now.
+                </p>
                 <button class="btn btn-primary h-12 w-full" phx-click="book" id="book">Book</button>
               <% else %>
-                <button class="btn h-12 w-full" disabled id="book">Book</button>
+                <%= if @waiting do %>
+                  <div
+                    class="space-y-3 rounded-lg border border-info/30 bg-info/10 p-4 text-center"
+                    id="waiting"
+                  >
+                    <p class="flex items-center justify-center gap-2 text-lg font-semibold text-info">
+                      <.icon name="hero-clock" class="size-6" /> You're on the waiting list
+                    </p>
+                    <p class="text-sm text-base-content/80">
+                      We'll email you if a spot opens. It goes to whoever books first.
+                    </p>
+                    <button
+                      class="btn btn-outline h-12 w-full"
+                      phx-click="leave_waitlist"
+                      id="leave-waitlist"
+                    >
+                      Leave waiting list
+                    </button>
+                  </div>
+                <% else %>
+                  <button
+                    class="btn btn-primary h-12 w-full"
+                    phx-click="join_waitlist"
+                    id="join-waitlist"
+                  >
+                    Join waiting list
+                  </button>
+                <% end %>
               <% end %>
             <% end %>
           </div>

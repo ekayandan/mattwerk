@@ -40,6 +40,7 @@ defmodule Studio.Bookings do
           Studio.ReminderScheduler.add(b.id, c.starts_at)
         end
 
+        Studio.Waitlist.remove(user.id, c.id)
         Studio.Schedule.pub(c.id)
         {:ok, b}
 
@@ -84,6 +85,7 @@ defmodule Studio.Bookings do
 
       Studio.ReminderScheduler.del(b.id)
       Studio.Schedule.pub(b.class_id)
+      Studio.Waitlist.spot_opened(b.class_id)
       {:ok, b}
     else
       {:error, :not_found}
@@ -101,6 +103,14 @@ defmodule Studio.Bookings do
         order_by: [desc: b.id],
         limit: 1
     )
+  end
+
+  @doc "Date until which the user is blocked from booking, or nil."
+  def blocked_until(user) do
+    case check_blocked(user, Utils.now()) do
+      {:error, {:blocked, t}} -> t
+      _ -> nil
+    end
   end
 
   defp check_blocked(u, now) do
