@@ -82,6 +82,7 @@ Decisions
 - Partial unique index on `(user_id, class_id) WHERE cancelled = false` plus an in-lock pre-check: clean `:already_booked` result, DB as backstop; cancelled rows stay as history and can be re-booked.
 - Reminder timer and PubSub broadcast only after commit: no phantom reminders or broadcasts for rolled-back bookings.
 - Migration cleans seed duplicates by soft-cancelling extras with `cancelled_at = NULL`: no data lost, and no late-cancel strikes created by a data fix.
+- `priv/repo/seeds.exs` applies the same dedupe rule to the CSV rows before insert (keep checked-in, else oldest; extras soft-cancelled, `cancelled_at` nil), because migrations run before seeds on a fresh `mix setup`/`mix ecto.reset` and the CSV has duplicate active pairs. The migration cleanup stays for existing databases.
 - `cancel/2` left unchanged (it can only lower the count). Issue #6 promotion must take the same class lock.
 - Messages: "Sorry, this class just filled up." for `:full`; "You already have a spot in this class." for `:already_booked`.
 
@@ -92,4 +93,5 @@ Verified myself
 - `mix format`, `mix compile --warnings-as-errors`, `mix test` all green; the new test files were run several times in a row without flakiness.
 - Removing `lock: "FOR UPDATE"` makes the two capacity race tests fail (the single-member race still passes because the unique index catches it), so the tests really exercise the lock.
 - Migration ran against a scratch DB seeded with `priv/repo/seeds.exs` (which has duplicate active pairs): the index was created, `rollback` and re-`migrate` work.
+- Fresh setup: migrate + `seeds.exs` from scratch on a scratch DB (`studio_testseedcheck`, dropped afterwards) succeeds with the index in place; 0 duplicate active pairs remain.
 - Not verified: behaviour under multiple app nodes against a real production-size database; LiveView in a browser.
