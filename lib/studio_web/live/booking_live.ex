@@ -244,7 +244,7 @@ defmodule StudioWeb.BookingLive do
                   class="mb-2 rounded-lg bg-info/10 p-3 text-center text-sm font-medium text-info"
                   id="spot-open"
                 >
-                  You're on the waiting list and a spot is open. Book it now.
+                  You're on the waiting list and a spot is open. Book it now!
                 </p>
                 <button class="btn btn-primary h-12 w-full" phx-click="book" id="book">Book</button>
               <% else %>
