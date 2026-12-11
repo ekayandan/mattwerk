@@ -11,6 +11,7 @@ defmodule StudioWeb.MyBookingsLive do
   alias Studio.Schedule.Class
 
   def mount(_params, _session, socket) do
+    if connected?(socket), do: Studio.Schedule.sub()
     {:ok, socket |> assign(:page_title, "My bookings") |> ld()}
   end
 
@@ -44,8 +45,11 @@ defmodule StudioWeb.MyBookingsLive do
 
   def handle_event("cancel", %{"id" => id}, socket) do
     case Bookings.cancel(socket.assigns.current_user, id) do
-      {:ok, _b} -> {:noreply, ld(socket)}
-      {:error, _} -> {:noreply, put_flash(socket, :error, "That booking could not be cancelled.")}
+      {:ok, _b} ->
+        {:noreply, ld(socket)}
+
+      {:error, _} ->
+        {:noreply, socket |> put_flash(:error, "That booking could not be cancelled.") |> ld()}
     end
   end
 
@@ -61,6 +65,11 @@ defmodule StudioWeb.MyBookingsLive do
     {:ok, u} = Repo.update(Ecto.Changeset.change(u, no_mail: u.no_mail != true))
     {:noreply, assign(socket, :current_user, u)}
   end
+
+  # Bookings or waiting-list entries changed elsewhere (another tab, the owner,
+  # a capacity edit): reload so the lists never show a stale state.
+  def handle_info({:class_changed, _id}, socket), do: {:noreply, ld(socket)}
+  def handle_info(_, socket), do: {:noreply, socket}
 
   def render(assigns) do
     ~H"""

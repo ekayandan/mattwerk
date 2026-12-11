@@ -2,7 +2,6 @@ defmodule StudioWeb.BookingLive do
   use StudioWeb, :live_view
 
   alias Studio.Repo
-  alias Studio.Booking
   alias Studio.Bookings
   alias Studio.Waitlist
   alias Studio.Utils
@@ -10,115 +9,95 @@ defmodule StudioWeb.BookingLive do
 
   def mount(%{"id" => id}, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Studio.PubSub, "schedule")
+    {:ok, load(socket, Utils.to_i(id))}
+  end
 
-    case Repo.get(Class, Utils.to_i(id)) do
+  # Reloads the class and everything derived from it. Called on mount, on every
+  # schedule broadcast, and after every action (success or error), so the page
+  # never acts on a stale capacity, count, booking or waiting-list state.
+  defp load(socket, id) do
+    case Repo.get(Class, id) do
       nil ->
-        {:ok, socket |> put_flash(:error, "Something went wrong") |> push_navigate(to: "/")}
+        socket
+        |> put_flash(:error, "This class no longer exists.")
+        |> push_navigate(to: "/")
 
       c ->
         u = socket.assigns.current_user
-
         cnt = Bookings.count(c.id)
-        mine = Bookings.mine(u, c.id)
 
-        {:ok,
-         socket
-         |> assign(:c, c)
-         |> assign(:cnt, cnt)
-         |> assign(:left, c.capacity - cnt)
-         |> assign(:mine, mine)
-         |> assign(:waiting, Waitlist.on_list?(u, c.id))
-         |> assign(:st, Utils.st(c))
-         |> assign(:page_title, c.title)}
+        socket
+        |> assign(:c, c)
+        |> assign(:cnt, cnt)
+        |> assign(:left, c.capacity - cnt)
+        |> assign(:mine, Bookings.mine(u, c.id))
+        |> assign(:waiting, Waitlist.on_list?(u, c.id))
+        |> assign(:st, Utils.st(c))
+        |> assign(:page_title, c.title)
     end
   end
 
+  defp reload(socket), do: load(socket, socket.assigns.c.id)
+
   def handle_event("book", _params, socket) do
-    c = socket.assigns.c
     u = socket.assigns.current_user
 
-    case Bookings.book(u, c.id) do
-      {:error, :full} ->
-        cnt = Bookings.count(c.id)
+    socket =
+      case Bookings.book(u, socket.assigns.c.id) do
+        {:ok, _b} ->
+          socket
+          |> put_flash(:info, "You're in! Class booked.")
+          |> push_event("booked", %{})
 
-        {:noreply,
-         socket
-         |> assign(:cnt, cnt)
-         |> assign(:left, c.capacity - cnt)
-         |> put_flash(:error, "Sorry, this class just filled up. You can join the waiting list.")}
+        {:error, :full} ->
+          put_flash(
+            socket,
+            :error,
+            "Sorry, this class just filled up. You can join the waiting list."
+          )
 
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, reason_text(reason))}
+        {:error, reason} ->
+          put_flash(socket, :error, reason_text(reason))
+      end
 
-      {:ok, b} ->
-        c2 = Repo.get!(Class, c.id)
-        cnt = Bookings.count(c2.id)
-
-        {:noreply,
-         socket
-         |> assign(:c, c2)
-         |> assign(:cnt, cnt)
-         |> assign(:left, c2.capacity - cnt)
-         |> assign(:mine, b)
-         |> assign(:waiting, false)
-         |> assign(:st, Utils.st(c2))
-         |> put_flash(:info, "You're in! Class booked.")
-         |> push_event("booked", %{})}
-    end
+    {:noreply, reload(socket)}
   end
 
   def handle_event("cancel", %{"id" => id}, socket) do
-    c = socket.assigns.c
-    u = socket.assigns.current_user
+    socket =
+      case Bookings.cancel(socket.assigns.current_user, id) do
+        {:ok, _b} -> put_flash(socket, :info, "Booking cancelled.")
+        {:error, _} -> put_flash(socket, :error, "That booking could not be cancelled.")
+      end
 
-    case Bookings.cancel(u, id) do
-      {:ok, _b} ->
-        cnt = Bookings.count(c.id)
-
-        {:noreply,
-         socket
-         |> assign(:cnt, cnt)
-         |> assign(:left, c.capacity - cnt)
-         |> assign(:mine, Bookings.mine(u, c.id))
-         |> put_flash(:info, "Booking cancelled.")}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "That booking could not be cancelled.")}
-    end
+    {:noreply, reload(socket)}
   end
 
   def handle_event("join_waitlist", _params, socket) do
-    c = socket.assigns.c
-    u = socket.assigns.current_user
+    socket =
+      case Waitlist.join(socket.assigns.current_user, socket.assigns.c.id) do
+        {:ok, _} ->
+          put_flash(socket, :info, "You're on the waiting list. We'll email you if a spot opens.")
 
-    case Waitlist.join(u, c.id) do
-      {:ok, _} ->
-        {:noreply,
-         socket
-         |> assign(:waiting, true)
-         |> put_flash(:info, "You're on the waiting list. We'll email you if a spot opens.")}
+        {:error, :not_full} ->
+          put_flash(socket, :error, "There is a free spot now, you can book it.")
 
-      {:error, :not_full} ->
-        {:noreply, put_flash(socket, :error, "There is a free spot now, you can book it.")}
+        {:error, :already_booked} ->
+          put_flash(socket, :error, "You already booked this class.")
 
-      {:error, :already_booked} ->
-        {:noreply, put_flash(socket, :error, "You already booked this class.")}
+        {:error, :already_on_list} ->
+          socket
 
-      {:error, :already_on_list} ->
-        {:noreply, assign(socket, :waiting, true)}
+        {:error, reason} ->
+          put_flash(socket, :error, reason_text(reason))
+      end
 
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, reason_text(reason))}
-    end
+    {:noreply, reload(socket)}
   end
 
   def handle_event("leave_waitlist", _params, socket) do
-    c = socket.assigns.c
-    u = socket.assigns.current_user
-    Waitlist.leave(u, c.id)
-
-    {:noreply,
-     socket |> assign(:waiting, false) |> put_flash(:info, "You left the waiting list.")}
+    Waitlist.leave(socket.assigns.current_user, socket.assigns.c.id)
+    {:noreply, socket |> put_flash(:info, "You left the waiting list.") |> reload()}
   end
 
   def handle_event(_, _, socket), do: {:noreply, socket}
@@ -137,22 +116,7 @@ defmodule StudioWeb.BookingLive do
   defp reason_text(_), do: "Something went wrong"
 
   def handle_info({:class_changed, id}, socket) do
-    c = socket.assigns.c
-
-    if id == c.id do
-      cnt = Booking.n(c.id)
-      u = socket.assigns.current_user
-
-      {:noreply,
-       socket
-       |> assign(:cnt, cnt)
-       |> assign(:left, c.capacity - cnt)
-       |> assign(:mine, Bookings.mine(u, c.id))
-       |> assign(:waiting, Waitlist.on_list?(u, c.id))
-       |> assign(:st, Utils.st(c))}
-    else
-      {:noreply, socket}
-    end
+    if id == socket.assigns.c.id, do: {:noreply, reload(socket)}, else: {:noreply, socket}
   end
 
   def handle_info(_, socket), do: {:noreply, socket}
@@ -247,6 +211,15 @@ defmodule StudioWeb.BookingLive do
                   You're on the waiting list and a spot is open. Book it now!
                 </p>
                 <button class="btn btn-primary h-12 w-full" phx-click="book" id="book">Book</button>
+                <p :if={@waiting} class="mt-1 text-center">
+                  <button
+                    class="link inline-flex h-11 items-center text-sm text-base-content/80"
+                    phx-click="leave_waitlist"
+                    id="leave-waitlist"
+                  >
+                    Leave waiting list
+                  </button>
+                </p>
               <% else %>
                 <%= if @waiting do %>
                   <div
