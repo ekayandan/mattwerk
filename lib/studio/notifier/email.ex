@@ -23,14 +23,13 @@ defmodule Studio.Notifier.Email do
         "Hi #{first},\n\na mat just opened up in #{class.title} on #{day} at #{time}.\n\n" <>
           "Hurry up and book it to make sure you get the mat! " <>
           "Spots go to whoever books first: #{url}\n\n" <>
-          "You stay on the waiting list until you book or leave it.\n\n#{studio}\n"
+          "#{studio}\n"
       )
       |> html_body("""
       <p>Hi #{h(first)},</p>
       <p>a mat just opened up in <strong>#{h(class.title)}</strong> on #{day} at #{time}.</p>
       <p>Hurry up to make sure you get the mat! Spots go to whoever books first.
       <a href="#{url}">Book it now!</a></p>
-      <p>You stay on the waiting list until you book or leave it.</p>
       <p>#{h(studio)}</p>
       """)
 
