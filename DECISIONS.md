@@ -54,7 +54,7 @@ Short log for the Mattwerk challenge ([docs/challenge.md](docs/challenge.md)). F
 | The stale-page cases above, across a member and an owner session | `test/studio_web/integration/stale_state_test.exs` |
 
 **Also checked.**
-- Every agent result was re-run before merging: `mix format`, `mix compile --warnings-as-errors`, `mix test` (101 passing at the end).
+- Every agent result was re-run before merging: `mix format`, `mix compile --warnings-as-errors`, `mix test` (105 passing at the end; coverage in `docs/coverage.md`).
 - New tests fail on the old code: the capacity scenario without its fix, 7 of 8 stale-page tests on the old LiveViews, and the race tests without the row lock.
 - A fresh `mix setup` still works with the new unique index. The seed data contained duplicate active bookings; they are now deduped, and this was proved on a throwaway database.
 - The booking, cancel, booked-state, waiting-list and email flows were clicked through in the browser.

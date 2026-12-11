@@ -64,7 +64,7 @@ Triggered by a cancel **and** by the owner raising capacity. Skips started class
 
 ## Tests
 
-`mix test`: **101 tests, all passing** (36 at the start). New or extended:
+`mix test`: **105 tests, all passing** (36 at the start; coverage in [coverage.md](coverage.md)). New or extended:
 
 | File | Covers |
 |---|---|

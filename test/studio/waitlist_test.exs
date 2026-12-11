@@ -145,5 +145,54 @@ defmodule Studio.WaitlistTest do
       assert_email_sent(to: {a.name, a.email})
       refute_email_sent(to: {d.name, d.email})
     end
+
+    test "a failed delivery is logged and the others are still told" do
+      defmodule FailsFor do
+        @behaviour Studio.Notifier
+        def spot_opened(u, _c),
+          do: if(u.email == Process.get(:fail_for), do: {:error, :smtp_down}, else: :ok)
+      end
+
+      Application.put_env(:studio, :notifiers, [FailsFor, Studio.Notifier.Email])
+      on_exit(fn -> Application.put_env(:studio, :notifiers, [Studio.Notifier.Email]) end)
+
+      {c, holder, b} = full_class()
+      [a, d] = [user(), user()]
+      Process.put(:fail_for, a.email)
+      Waitlist.join(a, c.id)
+      Waitlist.join(d, c.id)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, _} = Bookings.cancel(holder, b.id)
+        end)
+
+      assert log =~ "waitlist notify failed for user #{a.id}"
+      # The email channel still ran for both; the failing channel did not stop it.
+      assert_email_sent(to: {a.name, a.email})
+      assert_email_sent(to: {d.name, d.email})
+      assert Repo.get(Studio.Booking, b.id).cancelled
+    end
+
+    test "a crashing notifier never breaks the cancel" do
+      defmodule Crashes do
+        @behaviour Studio.Notifier
+        def spot_opened(_u, _c), do: raise("mail server exploded")
+      end
+
+      Application.put_env(:studio, :notifiers, [Crashes])
+      on_exit(fn -> Application.put_env(:studio, :notifiers, [Studio.Notifier.Email]) end)
+
+      {c, holder, b} = full_class()
+      Waitlist.join(user(), c.id)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, _} = Bookings.cancel(holder, b.id)
+        end)
+
+      assert log =~ "waitlist spot_opened failed: mail server exploded"
+      assert Repo.get(Studio.Booking, b.id).cancelled
+    end
   end
 end

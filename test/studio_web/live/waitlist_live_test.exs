@@ -82,4 +82,12 @@ defmodule StudioWeb.WaitlistLiveTest do
     assert html =~ "Waiting list"
     assert html =~ "Waiting Wanda"
   end
+
+  test "joining the waiting list after booking says you already booked", %{conn: conn} do
+    {c, holder, _} = full_class()
+    {:ok, lv, _} = live(log_in(conn, holder), ~p"/classes/#{c.id}")
+    html = render_hook(lv, "join_waitlist", %{})
+    assert html =~ "You already booked this class."
+    refute Waitlist.on_list?(holder, c.id)
+  end
 end
