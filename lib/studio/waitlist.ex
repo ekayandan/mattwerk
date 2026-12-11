@@ -82,6 +82,20 @@ defmodule Studio.Waitlist do
     )
   end
 
+  @doc """
+  A mat opened up: notify the list without holding up the caller (cancel or
+  class edit). Runs in a supervised task; set `config :studio, :waitlist_async`
+  to false to run inline (tests). Like reminder timers, lost on restart.
+  """
+  def spot_opened_async(class_id) do
+    if Application.get_env(:studio, :waitlist_async, true) do
+      Task.Supervisor.start_child(Studio.TaskSup, fn -> spot_opened(class_id) end)
+      :ok
+    else
+      spot_opened(class_id)
+    end
+  end
+
   @doc "A mat opened up: tell the people the strategy picks. Never raises."
   def spot_opened(class_id) do
     c = Repo.get(Class, class_id)

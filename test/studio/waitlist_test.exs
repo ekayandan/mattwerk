@@ -195,4 +195,34 @@ defmodule Studio.WaitlistTest do
       assert Repo.get(Studio.Booking, b.id).cancelled
     end
   end
+
+  describe "filled from the waiting list" do
+    test "a booking by someone on the list is marked, others are not" do
+      {c, _, b} = full_class(%{capacity: 2})
+      refute b.from_waitlist
+      c = Repo.update!(Ecto.Changeset.change(c, capacity: 1))
+      u = user()
+      {:ok, _} = Waitlist.join(u, c.id)
+      {:ok, _} = Bookings.cancel(Repo.preload(b, :user).user, b.id)
+      assert {:ok, nb} = Bookings.book(u, c.id)
+      assert nb.from_waitlist
+      refute Waitlist.on_list?(u, c.id)
+    end
+  end
+
+  describe "spot_opened_async/1" do
+    setup do
+      Application.put_env(:studio, :waitlist_async, true)
+      on_exit(fn -> Application.put_env(:studio, :waitlist_async, false) end)
+    end
+
+    test "cancel returns at once and the list is emailed from a background task" do
+      {c, holder, b} = full_class()
+      u = user()
+      {:ok, _} = Waitlist.join(u, c.id)
+      assert {:ok, _} = Bookings.cancel(holder, b.id)
+      assert_receive {:email, %{to: [{_, to}]}}, 1000
+      assert to == u.email
+    end
+  end
 end

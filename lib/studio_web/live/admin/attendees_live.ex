@@ -30,7 +30,8 @@ defmodule StudioWeb.Admin.AttendeesLive do
       a: a,
       x: x,
       w: Waitlist.list(c.id),
-      n: Enum.count(a, fn b -> b.checked_in_at != nil end)
+      n: Enum.count(a, fn b -> b.checked_in_at != nil end),
+      fw: Enum.count(a, & &1.from_waitlist)
     )
   end
 
@@ -62,7 +63,7 @@ defmodule StudioWeb.Admin.AttendeesLive do
           {Utils.f(@c.starts_at, :dd)} · {Utils.f(@c.starts_at, :t)} · {@c.teacher}
         </p>
       </div>
-      <div class="grid grid-cols-2 gap-2" id="sum">
+      <div class="grid grid-cols-3 gap-2" id="sum">
         <div class="rounded-box border border-base-300 bg-base-100 p-3">
           <p class="text-xs font-medium text-base-content/80">Booked</p>
           <p class="text-xl font-semibold tabular-nums text-neutral" id="k">
@@ -72,6 +73,10 @@ defmodule StudioWeb.Admin.AttendeesLive do
         <div class="rounded-box border border-base-300 bg-base-100 p-3">
           <p class="text-xs font-medium text-base-content/80">Checked in</p>
           <p class="text-xl font-semibold tabular-nums text-neutral" id="n">{@n}</p>
+        </div>
+        <div class="rounded-box border border-base-300 bg-base-100 p-3">
+          <p class="text-xs font-medium text-base-content/80">From waiting list</p>
+          <p class="text-xl font-semibold tabular-nums text-neutral" id="fw">{@fw}</p>
         </div>
       </div>
       <ul

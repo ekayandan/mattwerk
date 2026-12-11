@@ -57,7 +57,12 @@ defmodule Studio.Bookings do
   end
 
   defp insert(u, c) do
-    %Booking{user_id: u.id, class_id: c.id, cancelled: false}
+    %Booking{
+      user_id: u.id,
+      class_id: c.id,
+      cancelled: false,
+      from_waitlist: Studio.Waitlist.on_list?(u, c.id)
+    }
     |> Ecto.Changeset.change()
     |> Ecto.Changeset.unique_constraint(:user_id,
       name: :bookings_user_class_active_index,
@@ -85,7 +90,7 @@ defmodule Studio.Bookings do
 
       Studio.ReminderScheduler.del(b.id)
       Studio.Schedule.pub(b.class_id)
-      Studio.Waitlist.spot_opened(b.class_id)
+      Studio.Waitlist.spot_opened_async(b.class_id)
       {:ok, b}
     else
       {:error, :not_found}

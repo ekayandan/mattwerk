@@ -223,7 +223,7 @@ defmodule StudioWeb.Admin.ClassEditorLive do
             Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, c.id})
 
             # More mats can free spots for the waiting list, like a cancellation does.
-            if c.capacity > old.capacity, do: Studio.Waitlist.spot_opened(c.id)
+            if c.capacity > old.capacity, do: Studio.Waitlist.spot_opened_async(c.id)
 
             put_flash(socket, :info, "Saved")
           else

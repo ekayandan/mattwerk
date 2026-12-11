@@ -1,6 +1,6 @@
 # Test coverage
 
-Measured with Elixir's built-in `mix test --cover` (no extra dependency), 105 tests, all passing.
+Measured with Elixir's built-in `mix test --cover` (no extra dependency), 108 tests, all passing (figures below are from the 105-test run).
 The run prints "threshold not met (90%)": that is Mix's default target, not a failing test.
 
 **Whole app: 80.5% of lines.** The low files are code this work did not touch: shared UI
