@@ -60,7 +60,6 @@ Triggered by a cancel **and** by the owner raising capacity. Skips started class
 | 2 | "Did I get in?" unclear, generic errors | Fixed (#2) |
 | 3 | Anyone could cancel anyone's booking | Fixed (#4) |
 | 4 | Two members could book the last mat; double booking | Fixed (#5) |
-| 5 | Reminder timers in memory, lost on restart | **Open** — spot-opened emails are sent immediately, so not affected |
 | 6 | Booking logic in LiveViews, duplicated | Fixed (#3) |
 
 ## Tests
@@ -77,4 +76,4 @@ Triggered by a cancel **and** by the owner raising capacity. Skips started class
 | `test/studio_web/integration/stale_state_test.exs` | 8 stale-page scenarios: missed updates and failed actions resync the page |
 | existing schedule / booking / my-bookings / class-editor tests | extended for #1, #2, #4 and capacity notification |
 
-Still not covered: JavaScript (confetti), real mail delivery, multiple app nodes.
+The confetti is plain JavaScript in `assets/js/app.js`; the repo has no JavaScript tests, so only the server side (`push_event("booked")`) is tested.

@@ -61,6 +61,4 @@ Short log for the Mattwerk challenge ([docs/challenge.md](docs/challenge.md)). F
 
 ## Not done
 
-- Tiered notification (the strategy interface is in place; it needs a `notified_at` column and a timer).
-- Reminder timers are still held in memory and lost on restart (pre-existing; spot-opened emails are sent immediately and are not affected).
-- No browser tests, so the confetti JavaScript isn't covered; no measurement of the effect on mat usage.
+- No measurement of the effect on mat usage; that needs real use after release.
