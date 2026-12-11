@@ -4,7 +4,7 @@ Short log for the Mattwerk challenge ([docs/challenge.md](docs/challenge.md)). F
 
 ## Time spent
 
-My Claude Code logs show about 3–3½ hours of active chat time over two sittings, around the ~4 hours suggested; hands-on testing in the browser came on top. The cancel-anyone fix and the race fix went beyond the brief because the waiting list depends on them.
+My Claude Code logs show about 3.5–4 hours of active chat time over two sessions, around the ~4 hours suggested.
 
 ## Decisions and why
 
