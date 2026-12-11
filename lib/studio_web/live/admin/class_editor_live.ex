@@ -209,10 +209,10 @@ defmodule StudioWeb.Admin.ClassEditorLive do
 
         socket =
           if socket.assigns.m == "e" do
-            c = Repo.get!(Class, socket.assigns.id)
+            old = Repo.get!(Class, socket.assigns.id)
 
             {:ok, c} =
-              Schedule.upd(c, %{
+              Schedule.upd(old, %{
                 title: String.trim(f["title"]),
                 teacher: f["teacher"],
                 starts_at: t0,
@@ -221,6 +221,10 @@ defmodule StudioWeb.Admin.ClassEditorLive do
               })
 
             Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, c.id})
+
+            # More mats can free spots for the waiting list, like a cancellation does.
+            if c.capacity > old.capacity, do: Studio.Waitlist.spot_opened(c.id)
+
             put_flash(socket, :info, "Saved")
           else
             n = Utils.to_i(f["rep"])

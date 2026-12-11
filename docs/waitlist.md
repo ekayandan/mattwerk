@@ -90,3 +90,4 @@ Verified
 - Tests cover join/leave/order/uniqueness, removal on booking, email on cancel (incl. `no_mail`, blocked, started class, custom strategy), and the LiveViews (class page join/leave, losing the race, live update, My bookings, admin list).
 - Not verified: the browser UI by hand, real mail delivery, concurrent booking (issue 5), and the actual effect on mat usage.
 - Changed one existing test: the full-class flash text is now "Sorry, this class just filled up. You can join the waiting list."
+- **Capacity increase also notifies** (added after review): when the owner raises a class's capacity in the class editor, `Waitlist.spot_opened/1` runs just like after a cancellation. Edits that don't raise capacity send nothing. Found by hand testing; covered by `class_editor_live_test.exs` "raising capacity emails the waiting list".

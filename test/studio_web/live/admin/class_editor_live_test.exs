@@ -62,4 +62,18 @@ defmodule StudioWeb.Admin.ClassEditorLiveTest do
     lv |> element("#r-#{c.id} a", "Delete") |> render_click()
     assert Repo.get(Class, c.id) == nil
   end
+
+  test "raising capacity emails the waiting list", %{conn: conn} do
+    c = class(%{capacity: 1})
+    booking(user(), c)
+    w = user()
+    {:ok, _} = Studio.Waitlist.join(w, c.id)
+    {:ok, lv, _html} = live(log_in(conn, owner()), ~p"/admin/classes")
+    lv |> element("#r-#{c.id} a", "Edit") |> render_click()
+    lv |> form("#f", %{"f" => %{"title" => "Renamed"}}) |> render_submit()
+    Swoosh.TestAssertions.assert_no_email_sent()
+    lv |> element("#r-#{c.id} a", "Edit") |> render_click()
+    lv |> form("#f", %{"f" => %{"capacity" => "2"}}) |> render_submit()
+    Swoosh.TestAssertions.assert_email_sent(to: {w.name, w.email})
+  end
 end
