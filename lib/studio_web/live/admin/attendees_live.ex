@@ -6,6 +6,7 @@ defmodule StudioWeb.Admin.AttendeesLive do
   alias Studio.Repo
   alias Studio.Booking
   alias Studio.Utils
+  alias Studio.Waitlist
   alias Studio.Schedule.Class
 
   def mount(%{"id" => id}, _session, socket) do
@@ -24,7 +25,14 @@ defmodule StudioWeb.Admin.AttendeesLive do
 
     a = l |> Enum.filter(fn b -> b.cancelled != true end) |> Enum.sort_by(fn b -> b.user.name end)
     x = Enum.filter(l, fn b -> b.cancelled == true end)
-    assign(socket, a: a, x: x, n: Enum.count(a, fn b -> b.checked_in_at != nil end))
+
+    assign(socket,
+      a: a,
+      x: x,
+      w: Waitlist.list(c.id),
+      n: Enum.count(a, fn b -> b.checked_in_at != nil end),
+      fw: Enum.count(a, & &1.from_waitlist)
+    )
   end
 
   def handle_event("chk", %{"id" => id}, socket) do
@@ -55,7 +63,7 @@ defmodule StudioWeb.Admin.AttendeesLive do
           {Utils.f(@c.starts_at, :dd)} · {Utils.f(@c.starts_at, :t)} · {@c.teacher}
         </p>
       </div>
-      <div class="grid grid-cols-2 gap-2" id="sum">
+      <div class="grid grid-cols-3 gap-2" id="sum">
         <div class="rounded-box border border-base-300 bg-base-100 p-3">
           <p class="text-xs font-medium text-base-content/80">Booked</p>
           <p class="text-xl font-semibold tabular-nums text-neutral" id="k">
@@ -65,6 +73,10 @@ defmodule StudioWeb.Admin.AttendeesLive do
         <div class="rounded-box border border-base-300 bg-base-100 p-3">
           <p class="text-xs font-medium text-base-content/80">Checked in</p>
           <p class="text-xl font-semibold tabular-nums text-neutral" id="n">{@n}</p>
+        </div>
+        <div class="rounded-box border border-base-300 bg-base-100 p-3">
+          <p class="text-xs font-medium text-base-content/80">From waiting list</p>
+          <p class="text-xl font-semibold tabular-nums text-neutral" id="fw">{@fw}</p>
         </div>
       </div>
       <ul
@@ -89,6 +101,21 @@ defmodule StudioWeb.Admin.AttendeesLive do
             <% else %>
               <button class="btn btn-outline h-11" phx-click="chk" phx-value-id={b.id}>Check in</button>
             <% end %>
+          </li>
+        <% end %>
+      </ul>
+      <h2 class="pt-2 text-[13px] font-semibold text-neutral">Waiting list</h2>
+      <ul
+        class="divide-y divide-base-200 overflow-hidden rounded-box border border-base-300 bg-base-100"
+        id="w"
+      >
+        <%= if @w == [] do %>
+          <li class="px-3 py-4 text-center text-sm text-base-content/80">Nobody waiting.</li>
+        <% end %>
+        <%= for e <- @w do %>
+          <li class="flex min-h-12 items-center gap-3 px-3 py-2" id={"w-#{e.id}"}>
+            <span class="min-w-0 flex-1 truncate font-medium text-neutral">{e.user.name}</span>
+            <span class="text-xs text-base-content/70">joined {Utils.f(e.inserted_at)}</span>
           </li>
         <% end %>
       </ul>

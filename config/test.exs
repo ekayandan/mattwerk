@@ -29,3 +29,6 @@ config :phoenix,
   sort_verified_routes_query_params: true
 
 config :pbkdf2_elixir, :rounds, 1
+
+# Waiting-list emails run inline in tests so they see the sandboxed DB.
+config :studio, :waitlist_async, false

@@ -19,4 +19,12 @@ defmodule StudioWeb.Admin.AttendeesLiveTest do
     lv |> element("#b-#{b.id} button") |> render_click()
     assert Repo.get(Booking, b.id).checked_in_at == nil
   end
+
+  test "shows how many bookings came from the waiting list", %{conn: conn} do
+    c = class(%{capacity: 2})
+    booking(user(), c)
+    booking(user(), c, %{from_waitlist: true})
+    {:ok, lv, _} = live(log_in(conn, owner()), ~p"/admin/classes/#{c.id}")
+    assert lv |> element("#fw") |> render() =~ ">1<"
+  end
 end

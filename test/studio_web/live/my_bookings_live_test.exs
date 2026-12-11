@@ -34,4 +34,21 @@ defmodule StudioWeb.MyBookingsLiveTest do
     assert html =~ "Attended"
     assert html =~ "Missed"
   end
+
+  test "cannot cancel another member's booking", %{conn: conn} do
+    other = booking(user(), class())
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/bookings")
+    html = render_hook(lv, "cancel", %{"id" => other.id})
+    refute Repo.get(Booking, other.id).cancelled
+    assert html =~ "could not be cancelled"
+  end
+
+  test "the reminder email toggle flips no_mail and back", %{conn: conn} do
+    u = user()
+    {:ok, lv, _} = live(log_in(conn, u), ~p"/bookings")
+    lv |> element("#nm input") |> render_click()
+    assert Repo.get(Studio.User, u.id).no_mail == true
+    lv |> element("#nm input") |> render_click()
+    assert Repo.get(Studio.User, u.id).no_mail == false
+  end
 end

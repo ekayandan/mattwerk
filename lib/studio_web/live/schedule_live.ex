@@ -1,6 +1,10 @@
 defmodule StudioWeb.ScheduleLive do
   use StudioWeb, :live_view
 
+  import Ecto.Query
+
+  alias Studio.Repo
+  alias Studio.Booking
   alias Studio.Schedule
   alias Studio.Utils
 
@@ -48,7 +52,19 @@ defmodule StudioWeb.ScheduleLive do
         {x, k}
       end
 
+    ids = for {_, cs} <- l, c <- cs, do: c.id
+    u = socket.assigns.current_user
+
+    mine =
+      Repo.all(
+        from b in Booking,
+          where: b.user_id == ^u.id and b.cancelled == false and b.class_id in ^ids,
+          select: b.class_id
+      )
+      |> MapSet.new()
+
     socket
+    |> assign(:mine, mine)
     |> assign(:w, w)
     |> assign(:cur, Schedule.ws(t))
     |> assign(:t, t)
@@ -152,18 +168,24 @@ defmodule StudioWeb.ScheduleLive do
                 <span class="block text-[13px] text-base-content/80">{c.teacher} · {c.duration} min</span>
               </span>
               <%= if Utils.st(c) == 1 do %>
-                <%= if Schedule.full(c) do %>
-                  <span class="badge badge-neutral badge-sm">Full</span>
-                <% else %>
-                  <span class={[
-                    "badge badge-soft badge-sm gap-1.5",
-                    if(Schedule.left(c) <= 3, do: "badge-warning", else: "badge-success")
-                  ]}>
-                    <span class="size-1.5 rounded-full bg-current"></span>{Utils.pl(
-                      Schedule.left(c),
-                      "spot"
-                    )} left
+                <%= if MapSet.member?(@mine, c.id) do %>
+                  <span class="badge badge-success badge-sm gap-1">
+                    <.icon name="hero-check" class="size-3" /> Booked
                   </span>
+                <% else %>
+                  <%= if Schedule.full(c) do %>
+                    <span class="badge badge-neutral badge-sm">Full</span>
+                  <% else %>
+                    <span class={[
+                      "badge badge-soft badge-sm gap-1.5",
+                      if(Schedule.left(c) <= 3, do: "badge-warning", else: "badge-success")
+                    ]}>
+                      <span class="size-1.5 rounded-full bg-current"></span>{Utils.pl(
+                        Schedule.left(c),
+                        "spot"
+                      )} left
+                    </span>
+                  <% end %>
                 <% end %>
               <% end %>
               <%= if Utils.st(c) == 2 do %>

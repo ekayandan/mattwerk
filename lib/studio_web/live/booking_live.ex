@@ -1,174 +1,122 @@
 defmodule StudioWeb.BookingLive do
   use StudioWeb, :live_view
 
-  import Ecto.Query
-
   alias Studio.Repo
-  alias Studio.Booking
+  alias Studio.Bookings
+  alias Studio.Waitlist
   alias Studio.Utils
   alias Studio.Schedule.Class
 
   def mount(%{"id" => id}, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Studio.PubSub, "schedule")
+    {:ok, load(socket, Utils.to_i(id))}
+  end
 
-    case Repo.get(Class, Utils.to_i(id)) do
+  # Reloads the class and everything derived from it. Called on mount, on every
+  # schedule broadcast, and after every action (success or error), so the page
+  # never acts on a stale capacity, count, booking or waiting-list state.
+  defp load(socket, id) do
+    case Repo.get(Class, id) do
       nil ->
-        {:ok, socket |> put_flash(:error, "Something went wrong") |> push_navigate(to: "/")}
+        socket
+        |> put_flash(:error, "This class no longer exists.")
+        |> push_navigate(to: "/")
 
       c ->
         u = socket.assigns.current_user
+        cnt = Bookings.count(c.id)
 
-        cnt =
-          Repo.one(
-            from b in Booking,
-              where: b.class_id == ^c.id and b.cancelled == false,
-              select: count(b.id)
-          )
-
-        mine =
-          Repo.all(
-            from b in Booking,
-              where: b.class_id == ^c.id and b.user_id == ^u.id and b.cancelled == false,
-              order_by: [desc: b.id]
-          )
-          |> List.first()
-
-        {:ok,
-         socket
-         |> assign(:c, c)
-         |> assign(:cnt, cnt)
-         |> assign(:left, c.capacity - cnt)
-         |> assign(:mine, mine)
-         |> assign(:st, Utils.st(c))
-         |> assign(:page_title, c.title)}
+        socket
+        |> assign(:c, c)
+        |> assign(:cnt, cnt)
+        |> assign(:left, c.capacity - cnt)
+        |> assign(:mine, Bookings.mine(u, c.id))
+        |> assign(:waiting, Waitlist.on_list?(u, c.id))
+        |> assign(:st, Utils.st(c))
+        |> assign(:page_title, c.title)
     end
   end
 
+  defp reload(socket), do: load(socket, socket.assigns.c.id)
+
   def handle_event("book", _params, socket) do
-    c = socket.assigns.c
     u = socket.assigns.current_user
 
-    try do
-      c2 = Repo.get!(Class, c.id)
+    socket =
+      case Bookings.book(u, socket.assigns.c.id) do
+        {:ok, _b} ->
+          socket
+          |> put_flash(:info, "You're in! Class booked.")
+          |> push_event("booked", %{})
 
-      n =
-        Repo.one(
-          from b in Booking,
-            where: b.class_id == ^c2.id and b.cancelled == false,
-            select: count(b.id)
-        )
+        {:error, :full} ->
+          put_flash(
+            socket,
+            :error,
+            "Sorry, this class just filled up. You can join the waiting list."
+          )
 
-      l =
-        Repo.all(
-          from b in Booking,
-            join: k in Class,
-            on: k.id == b.class_id,
-            where: b.user_id == ^u.id and b.cancelled == true and not is_nil(b.cancelled_at),
-            where:
-              b.cancelled_at >
-                ^DateTime.add(
-                  Utils.now(),
-                  -Application.get_env(:studio, :strike_days) * 86400,
-                  :second
-                ),
-            order_by: [desc: b.cancelled_at],
-            select: {b.cancelled_at, k.starts_at}
-        )
-        |> Enum.filter(fn {a, s} ->
-          DateTime.diff(s, a) < Application.get_env(:studio, :late_hours) * 3600
-        end)
-
-      r =
-        if length(l) >= Application.get_env(:studio, :strikes) and
-             DateTime.diff(Utils.now(), elem(hd(l), 0)) <
-               Application.get_env(:studio, :block_days) * 86400 do
-          nil
-        else
-          if DateTime.compare(c2.starts_at, Utils.now()) == :gt do
-            if DateTime.diff(c2.starts_at, Utils.now()) <= 14 * 86400 do
-              if n < c2.capacity do
-                {:ok, b} = Repo.insert(%Booking{user_id: u.id, class_id: c2.id, cancelled: false})
-
-                if DateTime.diff(c2.starts_at, Utils.now()) > 86400 do
-                  Studio.ReminderScheduler.add(b.id, c2.starts_at)
-                end
-
-                Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, c2.id})
-                b
-              else
-                nil
-              end
-            else
-              nil
-            end
-          else
-            nil
-          end
-        end
-
-      case r do
-        nil ->
-          {:noreply, put_flash(socket, :error, "Something went wrong")}
-
-        b ->
-          {:noreply,
-           socket
-           |> assign(:c, c2)
-           |> assign(:cnt, n + 1)
-           |> assign(:left, c2.capacity - (n + 1))
-           |> assign(:mine, b)
-           |> assign(:st, Utils.st(c2))}
+        {:error, reason} ->
+          put_flash(socket, :error, reason_text(reason))
       end
-    rescue
-      _ -> {:noreply, put_flash(socket, :error, "Something went wrong")}
-    end
+
+    {:noreply, reload(socket)}
   end
 
   def handle_event("cancel", %{"id" => id}, socket) do
-    b = Repo.get(Booking, Utils.to_i(id))
+    socket =
+      case Bookings.cancel(socket.assigns.current_user, id) do
+        {:ok, _b} -> put_flash(socket, :info, "Booking cancelled.")
+        {:error, _} -> put_flash(socket, :error, "That booking could not be cancelled.")
+      end
 
-    if b do
-      b |> Ecto.Changeset.change(%{cancelled: true, cancelled_at: Utils.now()}) |> Repo.update()
-      Studio.ReminderScheduler.del(b.id)
-      Phoenix.PubSub.broadcast(Studio.PubSub, "schedule", {:class_changed, b.class_id})
-      c = socket.assigns.c
-      u = socket.assigns.current_user
+    {:noreply, reload(socket)}
+  end
 
-      cnt =
-        Repo.one(
-          from b in Booking,
-            where: b.class_id == ^c.id and b.cancelled == false,
-            select: count(b.id)
-        )
+  def handle_event("join_waitlist", _params, socket) do
+    socket =
+      case Waitlist.join(socket.assigns.current_user, socket.assigns.c.id) do
+        {:ok, _} ->
+          put_flash(socket, :info, "You're on the waiting list. We'll email you if a spot opens.")
 
-      mine =
-        Repo.all(
-          from b in Booking,
-            where: b.class_id == ^c.id and b.user_id == ^u.id and b.cancelled == false,
-            order_by: [desc: b.id]
-        )
-        |> List.first()
+        {:error, :not_full} ->
+          put_flash(socket, :error, "There is a free spot now, you can book it.")
 
-      {:noreply,
-       socket |> assign(:cnt, cnt) |> assign(:left, c.capacity - cnt) |> assign(:mine, mine)}
-    else
-      {:noreply, put_flash(socket, :error, "Something went wrong")}
-    end
+        {:error, :already_booked} ->
+          put_flash(socket, :error, "You already booked this class.")
+
+        {:error, :already_on_list} ->
+          socket
+
+        {:error, reason} ->
+          put_flash(socket, :error, reason_text(reason))
+      end
+
+    {:noreply, reload(socket)}
+  end
+
+  def handle_event("leave_waitlist", _params, socket) do
+    Waitlist.leave(socket.assigns.current_user, socket.assigns.c.id)
+    {:noreply, socket |> put_flash(:info, "You left the waiting list.") |> reload()}
   end
 
   def handle_event(_, _, socket), do: {:noreply, socket}
 
+  defp reason_text(:already_booked), do: "You already have a spot in this class."
+
+  defp reason_text({:not_open, t}),
+    do: "Booking for this class is not open yet. It opens on #{Utils.f(t, :d)}."
+
+  defp reason_text(:started), do: "This class has already started."
+
+  defp reason_text({:blocked, t}),
+    do:
+      "Booking is paused because of repeated late cancellations. You can book again on #{Utils.f(t, :d)}."
+
+  defp reason_text(_), do: "Something went wrong"
+
   def handle_info({:class_changed, id}, socket) do
-    c = socket.assigns.c
-
-    if id == c.id do
-      cnt = Booking.n(c.id)
-
-      {:noreply,
-       socket |> assign(:cnt, cnt) |> assign(:left, c.capacity - cnt) |> assign(:st, Utils.st(c))}
-    else
-      {:noreply, socket}
-    end
+    if id == socket.assigns.c.id, do: {:noreply, reload(socket)}, else: {:noreply, socket}
   end
 
   def handle_info(_, socket), do: {:noreply, socket}
@@ -234,23 +182,73 @@ defmodule StudioWeb.BookingLive do
           </div>
           <div>
             <%= if @mine do %>
-              <button class="btn btn-success h-12 w-full" id="book">Book</button>
-              <p class="mt-1 text-center">
-                <a
-                  href="#"
+              <div
+                class="space-y-3 rounded-lg border border-success/30 bg-success/10 p-4 text-center"
+                id="booked"
+              >
+                <p class="flex items-center justify-center gap-2 text-lg font-semibold text-success">
+                  <.icon name="hero-check-circle" class="size-6" /> Class booked
+                </p>
+                <p class="text-sm text-base-content/80">
+                  {Utils.f(@c.starts_at, :dd)} at {Utils.f(@c.starts_at, :t)}
+                </p>
+                <button
+                  class="btn btn-outline btn-error h-12 w-full"
                   phx-click="cancel"
                   phx-value-id={@mine.id}
-                  class="link inline-flex h-11 items-center text-sm text-base-content/80"
                   id="cancel"
                 >
                   Cancel booking
-                </a>
-              </p>
+                </button>
+              </div>
             <% else %>
               <%= if @left > 0 do %>
+                <p
+                  :if={@waiting}
+                  class="mb-2 rounded-lg bg-info/10 p-3 text-center text-sm font-medium text-info"
+                  id="spot-open"
+                >
+                  You're on the waiting list and a spot is open. Book it now!
+                </p>
                 <button class="btn btn-primary h-12 w-full" phx-click="book" id="book">Book</button>
+                <p :if={@waiting} class="mt-1 text-center">
+                  <button
+                    class="link inline-flex h-11 items-center text-sm text-base-content/80"
+                    phx-click="leave_waitlist"
+                    id="leave-waitlist"
+                  >
+                    Leave waiting list
+                  </button>
+                </p>
               <% else %>
-                <button class="btn h-12 w-full" disabled id="book">Book</button>
+                <%= if @waiting do %>
+                  <div
+                    class="space-y-3 rounded-lg border border-info/30 bg-info/10 p-4 text-center"
+                    id="waiting"
+                  >
+                    <p class="flex items-center justify-center gap-2 text-lg font-semibold text-info">
+                      <.icon name="hero-clock" class="size-6" /> You're on the waiting list
+                    </p>
+                    <p class="text-sm text-base-content/80">
+                      We'll email you if a spot opens. It goes to whoever books first.
+                    </p>
+                    <button
+                      class="btn btn-outline h-12 w-full"
+                      phx-click="leave_waitlist"
+                      id="leave-waitlist"
+                    >
+                      Leave waiting list
+                    </button>
+                  </div>
+                <% else %>
+                  <button
+                    class="btn btn-primary h-12 w-full"
+                    phx-click="join_waitlist"
+                    id="join-waitlist"
+                  >
+                    Join waiting list
+                  </button>
+                <% end %>
               <% end %>
             <% end %>
           </div>

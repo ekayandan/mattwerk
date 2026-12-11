@@ -40,7 +40,7 @@ defmodule Studio.Schedule do
     q =
       from c in Class,
         left_join: b in Booking,
-        on: b.class_id == c.id,
+        on: b.class_id == c.id and b.cancelled == false,
         where: c.starts_at >= ^t0 and c.starts_at < ^t1,
         group_by: c.id,
         order_by: [asc: c.starts_at, asc: c.id],

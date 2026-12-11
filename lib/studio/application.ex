@@ -9,6 +9,7 @@ defmodule Studio.Application do
       {DNSCluster, query: Application.get_env(:studio, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Studio.PubSub},
       Studio.ReminderScheduler,
+      {Task.Supervisor, name: Studio.TaskSup},
       StudioWeb.Endpoint
     ]
 

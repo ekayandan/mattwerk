@@ -137,6 +137,27 @@ bs =
   |> Enum.sort_by(fn {at, b} -> {DateTime.to_unix(at), b.class_id, b.user_id} end)
   |> Enum.map(&elem(&1, 1))
 
+# The CSV holds several active bookings of one member for one class; the unique index on
+# active (user_id, class_id) forbids that. Same rule as the migration: keep the checked-in
+# one, else the oldest; soft-cancel the rest with cancelled_at nil (no late-cancel strike).
+keep =
+  bs
+  |> Enum.with_index()
+  |> Enum.reject(fn {b, _} -> b.cancelled end)
+  |> Enum.group_by(fn {b, _} -> {b.user_id, b.class_id} end)
+  |> Map.values()
+  |> Enum.map(fn g ->
+    g |> Enum.sort_by(fn {b, i} -> {is_nil(b.checked_in_at), i} end) |> hd() |> elem(1)
+  end)
+  |> MapSet.new()
+
+bs =
+  bs
+  |> Enum.with_index()
+  |> Enum.map(fn {b, i} ->
+    if b.cancelled or MapSet.member?(keep, i), do: b, else: %{b | cancelled: true}
+  end)
+
 bs |> Enum.chunk_every(1000) |> Enum.each(&Repo.insert_all(Booking, &1, log: false))
 
 for t <- ["users", "classes", "bookings"] do

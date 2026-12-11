@@ -7,6 +7,7 @@ defmodule Studio.Booking do
     field :cancelled, :boolean, default: false
     field :cancelled_at, :utc_datetime
     field :checked_in_at, :utc_datetime
+    field :from_waitlist, :boolean, default: false
 
     belongs_to :user, Studio.User
     belongs_to :class, Studio.Schedule.Class

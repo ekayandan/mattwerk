@@ -74,4 +74,104 @@ defmodule StudioWeb.BookingLiveTest do
     assert Repo.get(Booking, b.id).cancelled
     assert render(lv) =~ "3 of 3 spots left"
   end
+
+  test "shows the booked state", %{conn: conn} do
+    u = user()
+    c = class()
+    booking(u, c)
+    {:ok, lv, html} = live(log_in(conn, u), ~p"/classes/#{c.id}")
+    assert html =~ "Class booked"
+    assert html =~ Studio.Utils.f(c.starts_at, :dd)
+    assert has_element?(lv, "#cancel")
+    refute has_element?(lv, "#book")
+  end
+
+  test "shows the book button when not booked", %{conn: conn} do
+    c = class()
+    {:ok, lv, html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    assert has_element?(lv, "#book")
+    refute html =~ "Class booked"
+  end
+
+  test "booking flashes and pushes the booked event", %{conn: conn} do
+    c = class()
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    lv |> element("#book") |> render_click()
+    assert_push_event(lv, "booked", %{})
+    html = render(lv)
+    assert html =~ "Class booked."
+    assert html =~ "Class booked"
+  end
+
+  test "cancelling flashes", %{conn: conn} do
+    u = user()
+    c = class()
+    booking(u, c)
+    {:ok, lv, _html} = live(log_in(conn, u), ~p"/classes/#{c.id}")
+    lv |> element("#cancel") |> render_click()
+    assert render(lv) =~ "Booking cancelled."
+  end
+
+  test "says when the class is full", %{conn: conn} do
+    c = class(%{capacity: 1})
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    booking(user(), c)
+    assert render_hook(lv, "book", %{}) =~ "this class just filled up"
+  end
+
+  test "says when the member already has a spot", %{conn: conn} do
+    u = user()
+    c = class()
+    {:ok, lv, _html} = live(log_in(conn, u), ~p"/classes/#{c.id}")
+    booking(u, c)
+    assert render_hook(lv, "book", %{}) =~ "already have a spot"
+  end
+
+  test "says when booking is not open yet", %{conn: conn} do
+    c = class(%{starts_at: at(20)})
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    opens = Studio.Utils.f(DateTime.add(c.starts_at, -14 * 86400, :second), :d)
+    html = render_hook(lv, "book", %{})
+    assert html =~ "not open yet"
+    assert html =~ opens
+  end
+
+  test "says when the class has started", %{conn: conn} do
+    c = class(%{starts_at: at(-1)})
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    assert render_hook(lv, "book", %{}) =~ "already started"
+  end
+
+  test "says when booking is blocked after late cancellations", %{conn: conn} do
+    u = user()
+
+    cs =
+      for i <- 1..3 do
+        c = class(%{starts_at: at(-i)})
+        booking(u, c, %{cancelled: true, cancelled_at: DateTime.add(c.starts_at, -3600, :second)})
+        c
+      end
+
+    ends =
+      cs
+      |> hd()
+      |> Map.fetch!(:starts_at)
+      |> DateTime.add(-3600 + Application.get_env(:studio, :block_days) * 86400, :second)
+      |> Studio.Utils.f(:d)
+
+    c = class()
+    {:ok, lv, _html} = live(log_in(conn, u), ~p"/classes/#{c.id}")
+    html = render_hook(lv, "book", %{})
+    assert html =~ "late cancellations"
+    assert html =~ ends
+  end
+
+  test "cannot cancel another member's booking", %{conn: conn} do
+    c = class()
+    other = booking(user(), c)
+    {:ok, lv, _html} = live(log_in(conn, user()), ~p"/classes/#{c.id}")
+    html = render_hook(lv, "cancel", %{"id" => other.id})
+    refute Repo.get(Booking, other.id).cancelled
+    assert html =~ "could not be cancelled"
+  end
 end
