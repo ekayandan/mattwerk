@@ -4,7 +4,7 @@ Short log for the Mattwerk challenge ([docs/challenge.md](docs/challenge.md)). F
 
 ## Time spent
 
-About 4–5 hours of active work, spread over two days (about 7 hours of clock time with breaks), so over the ~4 hours asked for. Planning (reading the code, documenting the before state, agreeing the issue list) took under an hour of that. The extra time went into the fixes that had to come before the waiting list (#4, #5) and into making pages stay correct when they are out of date.
+My Claude Code logs show about 3–3½ hours of active chat time over two sittings, around the ~4 hours suggested; hands-on testing in the browser came on top. The cancel-anyone fix and the race fix went beyond the brief because the waiting list depends on them.
 
 ## Decisions and why
 
